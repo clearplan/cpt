@@ -8,12 +8,16 @@ Private oMSPEvents As cptEvents_cls
   Private Declare PtrSafe Function cptSetPrivateProfileString Lib "kernel32" Alias "WritePrivateProfileStringA" (ByVal lpApplicationName As String, ByVal lpKeyName As Any, ByVal lpString As Any, ByVal lpFileName As String) As Long
   Public Declare PtrSafe Function cptGetTickCount Lib "kernel32" Alias "GetTickCount" () As LongPtr '<issue53>
   Public Declare PtrSafe Function cptShellExecute Lib "shell32.dll" Alias "ShellExecuteA" (ByVal hWnd As LongPtr, ByVal lpOperation As String, ByVal lpFile As String, ByVal lpParameters As String, ByVal lpDirectory As String, ByVal nShowCmd As Long) As Long
+  Private Declare PtrSafe Function cptGetUserNameExW Lib "secur32.dll" Alias "GetUserNameExW" (ByVal NameFormat As Long, ByVal lpNameBuffer As LongPtr, ByRef nSize As Long) As Long
 #Else
   Private Declare Function cptGetPrivateProfileString lib "kernel32" Alias "GetPrivateProfileStringA" (ByVal lpApplicationName As String, ByVal lpKeyName As Any, ByVal lpDefault As String, ByVal lpReturnedString As String, ByVal nSize As Long, ByVal lpFileName As String) As Long
   Private Declare Function cptSetPrivateProfileString lib "kernel32" Alias "WritePrivateProfileStringA" (ByVal lpApplicationName As String, ByVal lpKeyName As Any, ByVal lpString As Any, ByVal lpFileName As String) As Long
   Public Declare Function cptGetTickCount Lib "kernel32" Alias "GetTickCount" () As Long '<issue53>
   Public Declare Function cptShellExecute Lib "shell32.dll" Alias "ShellExecuteA" (ByVal hwnd As Long, ByVal lpOperation As String, ByVal lpFile As String, ByVal lpParameters As String, ByVal lpDirectory As String, ByVal nShowCmd As Long) As Long
+  Private Declare Function cptGetUserNameExW Lib "secur32.dll" Alias "GetUserNameExW" (ByVal NameFormat As Long, ByVal lpNameBuffer As Long, ByRef nSize As Long) As Long
 #End If
+Private Const NameDisplay As Long = 3
+Private Const ERROR_MORE_DATA As Long = 234
 
 Sub cptStartEvents()
   Set oMSPEvents = New cptEvents_cls
@@ -68,25 +72,54 @@ Function cptGetControl(ByRef cptForm_frm As MSForms.UserForm, strControlName As 
 
 End Function
 
-Function cptGetUserFullName()
+Function cptGetUserFullName() As String
   'used to add user's name to PowerPoint title slide
-  Dim objAllNames As Object, objIndName As Object
+  Static strCached As String   'computed once per session
+  Dim strBuf As String, lngSize As Long
+  Dim objWMI As Object, objUser As Object
 
   If cptErrorTrapping Then On Error GoTo err_here Else On Error GoTo 0
 
-  On Error Resume Next
-  Set objAllNames = GetObject("Winmgmts:").instancesof("win32_networkloginprofile")
-  For Each objIndName In objAllNames
-    If Len(objIndName.FullName) > 0 Then
-      cptGetUserFullName = objIndName.FullName
-      Exit For
+  If Len(strCached) > 0 Then
+    cptGetUserFullName = strCached
+    Exit Function
+  End If
+
+  '1) Fast path: Windows API display name (domain/Entra accounts)
+  lngSize = 256
+  strBuf = String$(lngSize, vbNullChar)
+  If cptGetUserNameExW(NameDisplay, StrPtr(strBuf), lngSize) = 0 Then
+    If Err.LastDllError = ERROR_MORE_DATA Then
+      strBuf = String$(lngSize, vbNullChar)
+      If cptGetUserNameExW(NameDisplay, StrPtr(strBuf), lngSize) <> 0 Then strCached = Left$(strBuf, lngSize)
     End If
-  Next
+  Else
+    strCached = Left$(strBuf, lngSize)
+  End If
+
+  '2) Local account: targeted WMI query (one row, no domain lookup)
+  If Len(strCached) = 0 Then
+    On Error Resume Next
+    Set objWMI = GetObject("winmgmts:\\.\root\cimv2")
+    For Each objUser In objWMI.ExecQuery( _
+        "SELECT FullName FROM Win32_UserAccount WHERE LocalAccount=True AND Name='" & _
+        Replace(Environ$("USERNAME"), "'", "\'") & "'")
+      strCached = Trim$(objUser.FullName & "")
+      Exit For
+    Next
+    If cptErrorTrapping Then On Error GoTo err_here Else On Error GoTo 0
+  End If
+
+  '3) Last resort: Office user name, then login ID
+  If Len(strCached) = 0 Then strCached = Trim$(Application.UserName)
+  If Len(strCached) = 0 Then strCached = Environ$("USERNAME")
+
+  cptGetUserFullName = strCached
 
 exit_here:
   On Error Resume Next
-  Set objAllNames = Nothing
-  Set objIndName = Nothing
+  Set objUser = Nothing
+  Set objWMI = Nothing
   Exit Function
 err_here:
   Call cptHandleErr(THIS_MODULE, "cptGetUserFullName", Err, Erl)
