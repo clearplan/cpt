@@ -895,6 +895,8 @@ Sub cptHandleErr(strModule As String, strProcedure As String, objErr As ErrObjec
   'objects
   Dim oLink As MSProject.TaskDependency
   Dim oTask As MSProject.Task
+  Dim oProject As MSProject.Project
+  Dim oMaster As MSProject.Project
   Dim oSubproject As MSProject.SubProject
   Dim oProfile As MSProject.Profile
   Dim oShell As Object
@@ -1014,32 +1016,36 @@ Sub cptHandleErr(strModule As String, strProcedure As String, objErr As ErrObjec
   
   'FILE
   blnMaster = ActiveProject.Subprojects.Count > 0
+  If blnMaster Then Set oMaster = ActiveProject
+  Set oProject = ActiveProject
+  
   strMsg = strMsg & "--- FILE ---" & vbCrLf 'most likely culprit
-  If Left(ActiveProject.Path, 2) = "<>" Or Left(ActiveProject.Path, 4) = "http" Then
+  If Left(oProject.Path, 2) = "<>" Or Left(oProject.Path, 4) = "http" Then
     strMsg = strMsg & "Type: Cloud/PWA" & vbCrLf
   Else
     strMsg = strMsg & "Type: Local or Network (*.mpp)" & vbCrLf
   End If
+  strMsg = strMsg & "<< Project Names [MASKED] for privacy/security >>" & vbCrLf
   If blnMaster Then
-    strMsg = strMsg & "Subprojects: " & ActiveProject.Subprojects.Count & vbCrLf
-    strMsg = strMsg & "Master Project: " & Format(ActiveProject.Tasks.Count, "#,##0") & " tasks; " & Format(ActiveProject.ResourceCount, "#,##0") & " resources" & vbCrLf
-    lngTotalTasks = ActiveProject.Tasks.Count
-    lngTotalResources = ActiveProject.ResourceCount
+    strMsg = strMsg & "Subprojects: " & oMaster.Subprojects.Count & vbCrLf
+    strMsg = strMsg & "0: [MASTER]: " & Format(oMaster.Tasks.Count, "#,##0") & " tasks; " & Format(oMaster.ResourceCount, "#,##0") & " resources" & vbCrLf
+    lngTotalTasks = oMaster.Tasks.Count
+    lngTotalResources = oMaster.ResourceCount
     For Each oSubproject In ActiveProject.Subprojects
-      strMsg = strMsg & "- Subproject " & oSubproject.Index & ": " & Format(oSubproject.SourceProject.Tasks.Count, "#,##0") & " tasks; " & Format(oSubproject.SourceProject.ResourceCount, "#,##0") & " resources" & vbCrLf
+      strMsg = strMsg & oSubproject.Index & ": [SUBPROJECT]: " & Format(oSubproject.SourceProject.Tasks.Count, "#,##0") & " tasks; " & Format(oSubproject.SourceProject.ResourceCount, "#,##0") & " resources" & vbCrLf
       lngTotalTasks = lngTotalTasks + oSubproject.SourceProject.Tasks.Count
       lngTotalResources = lngTotalResources + oSubproject.SourceProject.ResourceCount
     Next oSubproject
     strMsg = strMsg & "Total: " & Format(lngTotalTasks, "#,##0") & " tasks; " & Format(lngTotalResources, "#,##0") & " resources" & vbCrLf
   Else
-    strMsg = strMsg & "Tasks: " & Format(ActiveProject.Tasks.Count, "#,##0") & vbCrLf
-    strMsg = strMsg & "Resources: " & Format(ActiveProject.ResourceCount, "#,##0") & vbCrLf
+    strMsg = strMsg & "Tasks: " & Format(oProject.Tasks.Count, "#,##0") & vbCrLf
+    strMsg = strMsg & "Resources: " & Format(oProject.ResourceCount, "#,##0") & vbCrLf
   End If
-  strMsg = strMsg & "Baselined: " & IsDate(ActiveProject.BaselineSavedDate(pjBaseline)) & vbCrLf
+  strMsg = strMsg & "Baselined: " & IsDate(oProject.BaselineSavedDate(pjBaseline)) & vbCrLf
   strMsg = strMsg & "Local Custom Fields: " & (cptGetCustomFieldInfo > 0) & " (" & cptGetCustomFieldInfo & " LCFs defined)" & vbCrLf
   blnResourceLoaded = False
   If blnMaster Then
-    For Each oSubproject In ActiveProject.Subprojects
+    For Each oSubproject In oMaster.Subprojects
       For Each oTask In oSubproject.SourceProject.Tasks
         If oTask Is Nothing Then GoTo next_task_master
         If oTask.Assignments.Count > 0 Then
@@ -1050,8 +1056,8 @@ next_task_master:
       Next oTask
     Next oSubproject
   Else
-    If ActiveProject.ResourceCount > 0 Then
-      For Each oTask In ActiveProject.Tasks
+    If oProject.ResourceCount > 0 Then
+      For Each oTask In oProject.Tasks
         If oTask Is Nothing Then GoTo next_task_single
         If oTask.Assignments.Count > 0 Then
           blnResourceLoaded = True
@@ -1064,7 +1070,7 @@ next_task_single:
   strMsg = strMsg & "Resource Loaded: " & blnResourceLoaded & vbCrLf
   blnCPL = False
   If blnMaster Then
-    For Each oSubproject In ActiveProject.Subprojects
+    For Each oSubproject In oMaster.Subprojects
       For Each oTask In oSubproject.SourceProject.Tasks
         If Not oTask Is Nothing Then
           For Each oLink In oTask.TaskDependencies
@@ -1087,7 +1093,7 @@ next_task_single:
       If blnCPL Then Exit For
     Next oSubproject
   Else
-    For Each oTask In ActiveProject.Tasks
+    For Each oTask In oProject.Tasks
       If Not oTask Is Nothing Then
         For Each oLink In oTask.TaskDependencies
           If oLink.To = oTask Then
@@ -1162,7 +1168,7 @@ next_task_single:
     End If
   ElseIf Application.Edition = pjEditionStandard Then 'check for inactive tasks
     If blnMaster Then
-      For Each oSubproject In ActiveProject.Subprojects
+      For Each oSubproject In oMaster.Subprojects
         For Each oTask In oSubproject.SourceProject.Tasks
           If Not oTask Is Nothing Then
             If Not oTask.Active Then
@@ -1173,8 +1179,8 @@ next_task_single:
         Next oTask
       Next oSubproject
     Else
-      If ActiveProject.ResourceCount > 0 Then
-        For Each oTask In ActiveProject.Tasks
+      If oProject.ResourceCount > 0 Then
+        For Each oTask In oProject.Tasks
           If Not oTask Is Nothing Then
             If Not oTask.Active Then
               blnInactive = True
@@ -1245,6 +1251,8 @@ exit_here:
   Set oLink = Nothing
   Application.StatusBar = ""
   Set oTask = Nothing
+  Set oProject = Nothing
+  Set oMaster = Nothing
   Set oSubproject = Nothing
   Set oShell = Nothing
   Set oProfile = Nothing
@@ -1346,7 +1354,7 @@ Function cptModuleExists(strModule As String) As Boolean
 
 exit_here:
   On Error Resume Next
-
+  Set vbComponent = Nothing
   Exit Function
 err_here:
   Call cptHandleErr("cptSetup_bas", "cptModuleExists", Err, Erl)
