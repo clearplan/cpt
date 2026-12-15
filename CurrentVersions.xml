@@ -80,14 +80,14 @@
 	<Module>
 		<Name>cptBulkLogic_bas</Name>
 		<FileName>cptBulkLogic_bas.bas</FileName>
-		<Version>v0.0.1</Version>
+		<Version>v0.0.2</Version>
 		<Type>1</Type>
 		<Directory>Trace</Directory>
 	</Module>
 	<Module>
 		<Name>cptBulkLogic_frm</Name>
 		<FileName>cptBulkLogic_frm.frm</FileName>
-		<Version>v0.0.1</Version>
+		<Version>v0.0.2</Version>
 		<Type>3</Type>
 		<Directory>Trace</Directory>
 	</Module>
