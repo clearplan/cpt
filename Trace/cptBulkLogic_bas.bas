@@ -1,5 +1,5 @@
 Attribute VB_Name = "cptBulkLogic_bas"
-'<cpt_version>v0.0.1</cpt_version>
+'<cpt_version>v0.0.2</cpt_version>
 Private Const THIS_MODULE As String = "cptBulkLogic_bas"
 Option Explicit
 
@@ -360,6 +360,7 @@ End Sub
 
 Sub cptBulkLogicApply(ByRef myBulkLogic_frm As cptBulkLogic_frm)
   'objects
+  Dim oProject As MSProject.Project
   Dim oTasks As MSProject.Tasks
   Dim oTask As MSProject.Task
   Dim oLink As MSProject.TaskDependency
@@ -381,6 +382,8 @@ Sub cptBulkLogicApply(ByRef myBulkLogic_frm As cptBulkLogic_frm)
   
   cptSpeed True
   
+  Set oProject = ActiveProject
+  
   With myBulkLogic_frm
     If .MultiPage1.Value = 0 Then 'preds
       For lngFrom = 0 To .lboFrom.ListCount - 1
@@ -388,7 +391,7 @@ Sub cptBulkLogicApply(ByRef myBulkLogic_frm As cptBulkLogic_frm)
           lngFromUID = .lboFrom.List(lngFrom, 0)
           For lngTo = 0 To .lboTo.ListCount - 1
             lngToUID = .lboTo.List(lngTo, 0)
-            ActiveProject.Tasks.UniqueID(lngToUID).TaskDependencies.Add ActiveProject.Tasks.UniqueID(lngFromUID), .cboLinkType.Value, .txtLag.Value
+            oProject.Tasks.UniqueID(lngToUID).TaskDependencies.Add oProject.Tasks.UniqueID(lngFromUID), .cboLinkType.Value, .txtLag.Value
           Next lngTo
         End If
       Next lngFrom
@@ -396,9 +399,9 @@ Sub cptBulkLogicApply(ByRef myBulkLogic_frm As cptBulkLogic_frm)
       For lngFrom = 0 To .lboFrom.ListCount - 1
         lngFromUID = .lboFrom.List(lngFrom, 0)
         For lngTo = 0 To .lboTo.ListCount - 1
-          If .lboTo.Selected(lngFrom) Then 'only link selected succ
+          If .lboTo.Selected(lngTo) Then 'only link selected succ
             lngToUID = .lboTo.List(lngTo, 0)
-            ActiveProject.Tasks.UniqueID(lngToUID).TaskDependencies.Add ActiveProject.Tasks.UniqueID(lngFromUID), .cboLinkType.Value, .txtLag.Value
+            oProject.Tasks.UniqueID(lngToUID).TaskDependencies.Add oProject.Tasks.UniqueID(lngFromUID), .cboLinkType.Value, .txtLag.Value
           End If
         Next lngTo
       Next lngFrom
@@ -435,6 +438,11 @@ Sub cptBulkLogicApply(ByRef myBulkLogic_frm As cptBulkLogic_frm)
 
 exit_here:
   On Error Resume Next
+  Set oLink = Nothing
+  Set oTask = Nothing
+  Set oTasks = Nothing
+  Set oProject = Nothing
+  
   cptSpeed False
   
   Exit Sub
