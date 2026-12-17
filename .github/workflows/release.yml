@@ -1,0 +1,136 @@
+name: Release
+
+# Cuts a GitHub release on every push to master whose commits carry a
+# Conventional Commit prefix, at the start of a line or right after "Issue #123 - ":
+#   feat!:  (or feat(scope)!:, or a "BREAKING CHANGE:" footer)  -> major
+#   feat:   (or feat(scope):)                                     -> minor
+#   fix:    (or fix(scope):)                                      -> patch
+# All commits since the last vX.Y.Z tag are scanned (subjects and bodies, so
+# merge commits and squash-merge bullet lists count); the largest bump wins.
+# Pushes with none of these prefixes do not release.
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump (overrides commit messages)
+        type: choice
+        options: [auto, major, minor, patch]
+        default: auto
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history + tags, needed to find the last release
+
+      - name: Work out next version
+        id: version
+        env:
+          BUMP_INPUT: ${{ github.event.inputs.bump || 'auto' }}
+        run: |
+          set -euo pipefail
+
+          last_tag=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+
+          if [[ -n "$last_tag" ]] && [[ "$(git rev-list -n1 "$last_tag")" == "$(git rev-parse HEAD)" ]]; then
+            echo "HEAD is already tagged $last_tag; nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ -n "$last_tag" ]]; then
+            range="$last_tag..HEAD"
+            version="${last_tag#v}"
+          else
+            range="HEAD"
+            version="0.0.0"
+          fi
+
+          bump="$BUMP_INPUT"
+          if [[ "$bump" == "auto" ]]; then
+            messages=$(git log --format='%B' "$range")
+            # optional leading "* " / "- " (squash-merge bodies) and "Issue #123 - "
+            prefix='^[[:space:]]*([-*][[:space:]]+)?([Ii]ssue[[:space:]]*#[0-9]+[[:space:]]*-[[:space:]]*)?'
+            scope='(\([^)]*\))?'
+            if grep -qE "${prefix}feat${scope}!:|^BREAKING[ -]CHANGE:" <<< "$messages"; then
+              bump=major
+            elif grep -qE "${prefix}feat${scope}:" <<< "$messages"; then
+              bump=minor
+            elif grep -qE "${prefix}fix${scope}:" <<< "$messages"; then
+              bump=patch
+            else
+              echo "No feat!:, feat: or fix: commits since ${last_tag:-the start}; skipping release."
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          IFS=. read -r major minor patch <<< "$version"
+          case "$bump" in
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            patch) patch=$((patch + 1)) ;;
+          esac
+          next="v${major}.${minor}.${patch}"
+
+          echo "Last release: ${last_tag:-none}  bump: $bump  next: $next"
+          {
+            echo "release=true"
+            echo "tag=$next"
+            echo "previous=$last_tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Collect release assets
+        if: steps.version.outputs.release == 'true'
+        run: |
+          set -euo pipefail
+          # tracked files only; case-insensitive extensions
+          git ls-files -z | grep -zaiE '\.mpp$'               > mpp.lst || true
+          git ls-files -z | grep -zaiE '\.pdf$'               > pdf.lst || true
+          git ls-files -z | grep -zaiE '\.(bas|cls|frm|frx)$' > vba.lst || true
+
+          if [[ ! -s mpp.lst ]]; then
+            echo "::error::No .mpp file is committed. *.mpp is in .gitignore, so add it with: git add -f path/to/file.mpp"
+            exit 1
+          fi
+
+          cat mpp.lst pdf.lst vba.lst > assets.lst
+
+          # release assets are flat, so basenames must be unique
+          dupes=$(xargs -0 -n1 basename < assets.lst | sort | uniq -di)
+          if [[ -n "$dupes" ]]; then
+            echo "::error::Duplicate asset file names: $dupes"
+            exit 1
+          fi
+
+          echo "Assets: $(tr -cd '\0' < mpp.lst | wc -c) mpp, $(tr -cd '\0' < pdf.lst | wc -c) pdf, $(tr -cd '\0' < vba.lst | wc -c) VBA"
+
+      - name: Create release
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+        run: |
+          set -euo pipefail
+          mapfile -d '' assets < assets.lst
+
+          notes_args=(--generate-notes)
+          [[ -n "$PREVIOUS" ]] && notes_args+=(--notes-start-tag "$PREVIOUS")
+
+          gh release create "$TAG" "${assets[@]}" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            "${notes_args[@]}"
