@@ -117,7 +117,7 @@ jobs:
 
           echo "Assets: $(tr -cd '\0' < mpp.lst | wc -c) mpp, $(tr -cd '\0' < pdf.lst | wc -c) pdf, $(tr -cd '\0' < vba.lst | wc -c) VBA"
 
-      - name: Create release
+      - name: Write release notes
         if: steps.version.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -125,12 +125,60 @@ jobs:
           PREVIOUS: ${{ steps.version.outputs.previous }}
         run: |
           set -euo pipefail
-          mapfile -d '' assets < assets.lst
+          range="${PREVIOUS:+$PREVIOUS..}HEAD"
+          subjects=$(git log --no-merges --reverse --format='%s' "$range")
 
-          notes_args=(--generate-notes)
-          [[ -n "$PREVIOUS" ]] && notes_args+=(--notes-start-tag "$PREVIOUS")
+          prefix='^([Ii]ssue[[:space:]]*#[0-9]+[[:space:]]*-[[:space:]]*)?'
+          scope='(\([^)]*\))?'
+          section() { # $1 = heading, $2 = lines
+            [[ -z "$2" ]] && return 0
+            printf '### %s\n' "$1"
+            sed 's/^/- /' <<< "$2"
+            printf '\n'
+          }
+          breaking=$(grep -E  "${prefix}feat${scope}!:" <<< "$subjects" || true)
+          features=$(grep -E  "${prefix}feat${scope}:"  <<< "$subjects" || true)
+          fixes=$(grep -E     "${prefix}fix${scope}:"   <<< "$subjects" || true)
+          other=$(grep -vE    "${prefix}(feat${scope}!?|fix${scope}):" <<< "$subjects" || true)
+
+          # Contributors: GitHub @login where the commit email is linked to an
+          # account (GitHub shows these with avatars), else the git author name.
+          contributors=""
+          if [[ -n "$PREVIOUS" ]]; then
+            if api_out=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${PREVIOUS}...${GITHUB_SHA}" \
+                  --jq '.commits[] | select((.parents | length) == 1)
+                        | if .author.login then "@" + .author.login else .commit.author.name end' \
+                  2>/dev/null); then
+              contributors="$api_out"
+            fi
+          fi
+          if [[ -z "$contributors" ]]; then
+            contributors=$(git log --no-merges --format='%an' "$range")
+          fi
+          contributors=$(awk 'NF && !seen[$0]++' <<< "$contributors")
+
+          {
+            section "Breaking changes" "$breaking"
+            section "Features" "$features"
+            section "Fixes" "$fixes"
+            section "Other changes" "$other"
+            section "Contributors" "$contributors"
+            if [[ -n "$PREVIOUS" ]]; then
+              echo "**Full changelog:** https://github.com/${GITHUB_REPOSITORY}/compare/${PREVIOUS}...${TAG}"
+            fi
+          } > notes.md
+          cat notes.md
+
+      - name: Create release
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mapfile -d '' assets < assets.lst
 
           gh release create "$TAG" "${assets[@]}" \
             --target "$GITHUB_SHA" \
             --title "$TAG" \
-            "${notes_args[@]}"
+            --notes-file notes.md
