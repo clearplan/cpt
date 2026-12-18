@@ -1191,7 +1191,8 @@ Sub cptShowResetAll_frm()
   Else
     myResetAll_frm.chkHideExternal = False 'default
   End If
-  myResetAll_frm.lblFileLocation = "%USERPROFILE%\cpt-backup\settings\" & cptGetSettingsFile("ResetAll")
+  'myResetAll_frm.lblFileLocation = "%USERPROFILE%\cpt-backup\settings\" & cptGetSettingsFile("ResetAll")
+  myResetAll_frm.lblFileLocation = "%USERPROFILE%\cpt-backup\settings\cpt-settings.ini"
   myResetAll_frm.Caption = "How would you like to Reset All? (" & cptGetVersion("cptResetAll_frm") & ")"
   myResetAll_frm.Show False
   
