@@ -1091,6 +1091,7 @@ Sub cptCleanUpAnnoyances()
   'objects
   Dim oTasks As MSProject.Tasks
   'strings
+  Dim strSetting As String
   Dim strOptions As String
   Dim strMsg As String
   'longs
@@ -1116,8 +1117,12 @@ Sub cptCleanUpAnnoyances()
   If blnErrorTrapping Then On Error GoTo err_here Else On Error GoTo 0
   
   'capture cpt stuff
-  blnShowStatusBarTaskCount = CBool(cptGetSetting("General", "blnShowStatusBarTaskCount", "0"))
-  blnShowStatusBarFiscalPeriodCount = CBool(cptGetSetting("Fiscal", "chkShowStatusBarFiscalPeriodCount", "0"))
+  strSetting = cptGetSetting("General", "blnShowStatusBarTaskCount")
+  If Len(strSetting) = 0 Then strSetting = "0"
+  blnShowStatusBarTaskCount = CBool(strSetting)
+  strSetting = cptGetSetting("Fiscal", "chkShowStatusBarFiscalPeriodCount")
+  If Len(strSetting) = 0 Then strSetting = "0"
+  blnShowStatusBarFiscalPeriodCount = CBool(strSetting)
   'turn cpt stuff off
   cptSaveSetting "General", "blnShowStatusBarTaskCount", 0
   cptSaveSetting "Fiscal", "chkShowStatusBarFiscalPeriodCount", 0
